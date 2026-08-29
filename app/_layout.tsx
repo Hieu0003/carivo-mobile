@@ -42,6 +42,7 @@ export default function RootLayout() {
           <Stack.Screen name="forgot-password" />
           <Stack.Screen name="booking/handover/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="booking/incident/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="vouchers" />
           <Stack.Screen name="history" />
           <Stack.Screen name="history/[id]" />
           <Stack.Screen name="reviews" />

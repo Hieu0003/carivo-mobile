@@ -76,7 +76,7 @@ function NewWaitlistScreen() {
     if (!accessToken) return;
     try {
       const [garageRes, vehicleRes, serviceRes] = await Promise.all([
-        api.getGarages({ is_active: true, limit: 30 }),
+        api.getGarages({ limit: 30 }),
         api.getVehicles(accessToken, { is_active: true, limit: 50 }),
         api.getServicePackages({ is_active: true, limit: 50 }),
       ]);

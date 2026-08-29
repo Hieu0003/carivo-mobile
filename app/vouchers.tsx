@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";// ← Luồng Customer – Bước 17: Ví Voucher (khuyến mãi public + voucher cá nhân)
+import { useCallback, useEffect, useMemo, useState } from "react";// ← Luồng Customer – Bước 17: Ví Voucher (khuyến mãi public + voucher cá nhân) + Bước 17b: Đổi voucher bằng điểm tích lũy
 import {
+  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -9,11 +10,14 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import * as Clipboard from "expo-clipboard";
 import {
   ArrowLeft,
   Calendar,
   Clock,
+  Coins,
+  Copy,
   Gift,
   Sparkles,
   Ticket,
@@ -24,7 +28,7 @@ import {
 import ScreenState from "@/components/common/ScreenState";
 import { api, ApiError } from "@/lib/api";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import type { CustomerVoucher, Promotion } from "@/lib/types";
+import type { CustomerVoucher, Promotion, VoucherTemplate } from "@/lib/types";
 import { useApp } from "@/providers/AppProvider";
 
 type VoucherUiStatus =
@@ -101,6 +105,28 @@ function formatPromotionValue(p: Promotion): string {
   }
   const head = `Giảm ${formatCurrency(p.discount_value)}`;
   return max ? `${head} · Tối đa ${formatCurrency(max)}` : head;
+}
+
+async function copyVoucherCode(code: string) {
+  const trimmed = code.trim();
+  if (!trimmed) return;
+  try {
+    await Clipboard.setStringAsync(trimmed);
+    Alert.alert("Đã sao chép mã", trimmed);
+  } catch {
+    Alert.alert("Không sao chép được", "Hãy ghi lại mã và nhập khi thanh toán.");
+  }
+}
+
+function formatVoucherTemplateValue(t: VoucherTemplate): string {
+  if (t.voucher_type === "FREE_SERVICE") return "Miễn phí dịch vụ";
+  if (t.voucher_type === "PERCENTAGE") {
+    const head = `Giảm ${t.value}%`;
+    return t.max_discount_amount
+      ? `${head} · Tối đa ${formatCurrency(t.max_discount_amount)}`
+      : head;
+  }
+  return `Giảm ${formatCurrency(t.value)}`;
 }
 
 function resolveVoucherStatus(voucher: CustomerVoucher): VoucherUiStatus {
@@ -296,11 +322,21 @@ function VoucherCard({
       ) : null}
 
       <View className="flex-row items-center gap-2 flex-wrap">
-        <View className="rounded-full bg-secondary px-2 py-0.5">
-          <Text className="text-[10px] font-mono font-bold text-primary">
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => void copyVoucherCode(item.code)}
+          className="flex-row items-center gap-1 rounded-full bg-secondary px-2 py-0.5"
+          accessibilityRole="button"
+          accessibilityLabel={`Sao chép mã ${item.code}`}
+        >
+          <Text
+            selectable
+            className="text-[10px] font-mono font-bold text-primary"
+          >
             {item.code}
           </Text>
-        </View>
+          <Copy size={11} color="#1a56db" strokeWidth={2.4} />
+        </TouchableOpacity>
         {item.expiresAt ? (
           <View className="flex-row items-center gap-1">
             <Calendar size={11} color="#7a8599" strokeWidth={2.2} />
@@ -431,7 +467,29 @@ function VoucherDetailModal({
               THÔNG TIN
             </Text>
             <View className="rounded-xl bg-card border border-border px-3 divide-y divide-border">
-              <DetailRow label="Mã" value={item.code} emphasis />
+              <View className="flex-row items-center justify-between gap-3 py-2">
+                <Text className="text-xs text-muted-foreground">Mã</Text>
+                <View className="flex-1 flex-row items-center justify-end gap-2">
+                  <Text
+                    selectable
+                    className="text-xs font-bold text-primary"
+                  >
+                    {item.code}
+                  </Text>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => void copyVoucherCode(item.code)}
+                    className="flex-row items-center gap-1 rounded-full bg-secondary px-2 py-1"
+                    accessibilityRole="button"
+                    accessibilityLabel="Sao chép mã voucher"
+                  >
+                    <Copy size={12} color="#1a56db" strokeWidth={2.4} />
+                    <Text className="text-[10px] font-bold text-primary">
+                      Copy
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
               <DetailRow label="Giá trị" value={item.valueLabel} />
               <DetailRow
                 label="Loại"
@@ -490,7 +548,12 @@ function VoucherDetailModal({
                             value={formatCurrency(v.min_order_amount)}
                           />
                         ) : null}
-                        {v.garage?.name ? (
+                        {v.source_type === "POINTS_REDEMPTION" ? (
+                          <DetailRow
+                            label="Garage áp dụng"
+                            value="Mọi garage khi đặt lịch"
+                          />
+                        ) : v.garage?.name ? (
                           <DetailRow
                             label="Garage áp dụng"
                             value={`${v.garage.name}${
@@ -512,13 +575,26 @@ function VoucherDetailModal({
             </View>
           </View>
 
-          <View className="mx-5 mb-6 rounded-xl bg-secondary px-4 py-3">
-            <Text className="text-xs text-primary leading-relaxed">
-              {item.kind === "PROMOTION"
-                ? "Khuyến mãi công khai: nhập mã khi thanh toán để được giảm trực tiếp vào đơn."
-                : "Voucher cá nhân: mỗi mã chỉ dùng được một lần. Nhập mã khi thanh toán để được giảm."}{" "}
-              Mã: <Text className="font-bold">{item.code}</Text>.
-            </Text>
+          <View className="mx-5 mb-6 gap-3">
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => void copyVoucherCode(item.code)}
+              className="rounded-full bg-primary py-3 items-center flex-row justify-center gap-2"
+              accessibilityRole="button"
+              accessibilityLabel="Sao chép mã voucher"
+            >
+              <Copy size={16} color="#ffffff" strokeWidth={2.4} />
+              <Text className="text-sm font-bold text-white">
+                Sao chép mã {item.code}
+              </Text>
+            </TouchableOpacity>
+            <View className="rounded-xl bg-secondary px-4 py-3">
+              <Text className="text-xs text-primary leading-relaxed">
+                {item.kind === "PROMOTION"
+                  ? "Khuyến mãi công khai: nhập mã khi thanh toán để được giảm trực tiếp vào đơn."
+                  : "Voucher cá nhân: mỗi mã chỉ dùng được một lần. Nhập mã khi thanh toán để được giảm."}
+              </Text>
+            </View>
           </View>
         </Pressable>
       </Pressable>
@@ -526,13 +602,125 @@ function VoucherDetailModal({
   );
 }
 
+function VoucherTemplateCard({
+  template,
+  availablePoints,
+  redeeming,
+  onRedeem,
+}: {
+  template: VoucherTemplate;
+  availablePoints: number | null;
+  redeeming?: boolean;
+  onRedeem: () => void;
+}) {
+  const soldOut =
+    template.remaining_quantity !== null && template.remaining_quantity <= 0;
+  const notEnoughPoints =
+    availablePoints !== null && availablePoints < template.points_cost;
+  const disabled = soldOut || notEnoughPoints || Boolean(redeeming);
+
+  return (
+    <View className="rounded-2xl border border-border bg-card p-4 gap-3">
+      <View className="flex-row items-start gap-3">
+        <View className="w-11 h-11 rounded-xl bg-secondary items-center justify-center">
+          <Coins size={20} color="#1a56db" strokeWidth={2.2} />
+        </View>
+        <View className="flex-1 gap-1">
+          <Text
+            className="text-sm font-bold leading-snug text-foreground"
+            numberOfLines={2}
+          >
+            {template.name}
+          </Text>
+          <Text className="text-xs font-semibold text-primary">
+            {formatVoucherTemplateValue(template)}
+          </Text>
+        </View>
+        <View className="items-end gap-1">
+          <View className="flex-row items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5">
+            <Coins size={11} color="#a16207" strokeWidth={2.2} />
+            <Text className="text-[10px] font-bold text-amber-700">
+              {template.points_cost} điểm
+            </Text>
+          </View>
+          {template.applicable_tiers.length > 0 ? (
+            <Text className="text-[10px] text-muted-foreground">
+              Hạng: {template.applicable_tiers.join(", ")}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
+      {template.description ? (
+        <Text
+          className="text-xs text-muted-foreground leading-relaxed"
+          numberOfLines={2}
+        >
+          {template.description}
+        </Text>
+      ) : null}
+
+      <View className="flex-row items-center justify-between">
+        <View className="flex-row items-center gap-2 flex-wrap">
+          {template.min_order_amount ? (
+            <Text className="text-[11px] text-muted-foreground">
+              Đơn tối thiểu {formatCurrency(template.min_order_amount)}
+            </Text>
+          ) : null}
+          {template.remaining_quantity !== null ? (
+            <Text className="text-[11px] text-muted-foreground">
+              Còn lại {Math.max(template.remaining_quantity, 0)}
+            </Text>
+          ) : null}
+        </View>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          disabled={disabled}
+          onPress={onRedeem}
+          className={`rounded-full px-4 py-2 ${
+            disabled ? "bg-muted" : "bg-primary"
+          }`}
+        >
+          <Text
+            className={`text-xs font-bold ${
+              disabled ? "text-muted-foreground" : "text-white"
+            }`}
+          >
+            {soldOut
+              ? "Hết voucher"
+              : notEnoughPoints
+                ? "Chưa đủ điểm"
+                : redeeming
+                  ? "Đang đổi..."
+                : "Đổi ngay"}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
 export default function VouchersScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string | string[] }>();
   const { accessToken, isAuthenticated, isHydrated } = useApp();
+  const initialTab =
+    (Array.isArray(params.tab) ? params.tab[0] : params.tab) === "redeem"
+      ? "REDEEM"
+      : "WALLET";
+  const [activeTab, setActiveTab] = useState<"WALLET" | "REDEEM">(initialTab);
   const [items, setItems] = useState<VoucherListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [detail, setDetail] = useState<VoucherListItem | null>(null);
+
+  // ← Bước 17b: Đổi voucher bằng điểm tích lũy — danh sách voucher template khả dụng theo hạng + điểm còn lại.
+  const [templates, setTemplates] = useState<VoucherTemplate[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(true);
+  const [availablePoints, setAvailablePoints] = useState<number | null>(null);
+  const [redeemingTemplateId, setRedeemingTemplateId] = useState<string | null>(
+    null
+  );
 
   const loadAll = useCallback(async () => {// ← Bước 17: Load song song: GET /promotions?limit=100 (public) + GET /customer-vouchers (cần token). Merge thành 1 danh sách duy nhất.
     if (!accessToken) {
@@ -577,18 +765,104 @@ export default function VouchersScreen() {
     }
   }, [accessToken]);
 
+  const loadTemplates = useCallback(async () => {// ← Bước 17b: GET /voucher-templates (cần token) → data (voucher template khả dụng) + meta.available_points.
+    if (!accessToken) {
+      setTemplatesLoading(false);
+      return;
+    }
+    try {
+      const response = await api.getVoucherTemplates(accessToken, { limit: 100 });
+      setTemplates(response.data ?? []);
+      const points = response.meta?.available_points;
+      setAvailablePoints(typeof points === "number" ? points : null);
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : "Không thể tải danh sách voucher đổi điểm.";
+      console.warn("[Vouchers] templates load error:", message);
+    } finally {
+      setTemplatesLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+    if (tab === "redeem") {
+      setActiveTab("REDEEM");
+    }
+  }, [params.tab]);
+
   useEffect(() => {
     if (isHydrated) {
       void loadAll();
+      void loadTemplates();
     }
-  }, [isHydrated, loadAll]);
+  }, [isHydrated, loadAll, loadTemplates]);
 
   useFocusEffect(
     useCallback(() => {
       if (isHydrated && isAuthenticated) {
         void loadAll();
+        void loadTemplates();
       }
-    }, [isHydrated, isAuthenticated, loadAll])
+    }, [isHydrated, isAuthenticated, loadAll, loadTemplates])
+  );
+
+  const handleRedeem = useCallback(
+    (template: VoucherTemplate) => {
+      if (!accessToken || redeemingTemplateId) return;
+
+      Alert.alert(
+        "Đổi voucher bằng điểm?",
+        `Dùng ${template.points_cost} điểm để đổi “${template.name}”. Voucher dùng được tại mọi garage khi đặt lịch.`,
+        [
+          { text: "Hủy", style: "cancel" },
+          {
+            text: "Đổi ngay",
+            onPress: () => {
+              void (async () => {
+                setRedeemingTemplateId(template.id);
+                try {
+                  const response = await api.redeemVoucherTemplate(
+                    accessToken,
+                    template.id
+                  );
+                  const remainingPoints =
+                    response.data?.loyalty?.available_points;
+                  setAvailablePoints(
+                    typeof remainingPoints === "number"
+                      ? remainingPoints
+                      : null
+                  );
+                  Alert.alert(
+                    "Đổi voucher thành công",
+                    "Voucher đã vào ví của bạn và dùng được tại mọi garage khi đặt lịch.",
+                    [
+                      {
+                        text: "Xem ví voucher",
+                        onPress: () => setActiveTab("WALLET"),
+                      },
+                    ]
+                  );
+                  void loadAll();
+                  void loadTemplates();
+                } catch (error) {
+                  const message =
+                    error instanceof ApiError
+                      ? error.message
+                      : "Không thể đổi voucher lúc này, vui lòng thử lại.";
+                  Alert.alert("Đổi voucher thất bại", message);
+                } finally {
+                  setRedeemingTemplateId(null);
+                }
+              })();
+            },
+          },
+        ]
+      );
+    },
+    [accessToken, redeemingTemplateId, loadAll, loadTemplates]
   );
 
   const sorted = useMemo(() => {// ← Bước 17: Sắp xếp ưu tiên: AVAILABLE > RESERVED > PENDING > USED > EXPIRED > REVOKED. Trong cùng status, sort theo expires_at tăng dần.
@@ -663,6 +937,41 @@ export default function VouchersScreen() {
         </View>
       </View>
 
+      {/* Tab switcher: Kho voucher / Đổi điểm */}
+      <View className="flex-row mx-4 mb-1 rounded-full bg-secondary p-1">
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => setActiveTab("WALLET")}
+          className={`flex-1 rounded-full py-2 items-center ${
+            activeTab === "WALLET" ? "bg-primary" : ""
+          }`}
+        >
+          <Text
+            className={`text-xs font-bold ${
+              activeTab === "WALLET" ? "text-white" : "text-primary"
+            }`}
+          >
+            Kho voucher
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => setActiveTab("REDEEM")}
+          className={`flex-1 rounded-full py-2 items-center ${
+            activeTab === "REDEEM" ? "bg-primary" : ""
+          }`}
+        >
+          <Text
+            className={`text-xs font-bold ${
+              activeTab === "REDEEM" ? "text-white" : "text-primary"
+            }`}
+          >
+            Đổi điểm lấy voucher
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {activeTab === "WALLET" ? (
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 32 }}
@@ -721,15 +1030,15 @@ export default function VouchersScreen() {
                 Ví voucher đang trống
               </Text>
               <Text className="text-xs text-muted-foreground text-center">
-                Carivo sẽ tặng voucher cho bạn sau khi hoàn tất dịch vụ hoặc qua
-                các chương trình ưu đãi. Quay lại sau nhé!
+                Dùng điểm tích lũy để đổi voucher, hoặc nhận voucher sau khi hoàn
+                tất dịch vụ.
               </Text>
               <TouchableOpacity
-                onPress={() => router.push("/(tabs)/booking")}
+                onPress={() => setActiveTab("REDEEM")}
                 className="mt-3 rounded-full bg-primary px-4 py-2"
               >
                 <Text className="text-white text-xs font-bold">
-                  Đặt lịch để nhận ưu đãi
+                  Đổi điểm lấy voucher
                 </Text>
               </TouchableOpacity>
             </View>
@@ -744,6 +1053,81 @@ export default function VouchersScreen() {
           )}
         </View>
       </ScrollView>
+      ) : (
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 32 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadTemplates().finally(() => setRefreshing(false));
+            }}
+          />
+        }
+      >
+        {/* Points hero */}
+        <View className="mx-4 mt-2 rounded-2xl bg-primary px-4 py-3 flex-row items-center gap-3">
+          <View className="w-10 h-10 rounded-xl bg-white/20 items-center justify-center">
+            <Coins size={20} color="#ffffff" strokeWidth={2.2} />
+          </View>
+          <View className="flex-1">
+            <Text className="text-[11px] text-white/80 font-semibold tracking-wide">
+              ĐIỂM TÍCH LŨY KHẢ DỤNG
+            </Text>
+            <Text className="text-lg font-bold text-white">
+              {availablePoints !== null ? `${availablePoints} điểm` : "—"}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => router.push("/(tabs)/rewards")}
+            className="rounded-full bg-white/20 px-3 py-1.5"
+          >
+            <Text className="text-[10px] font-bold text-white">Xem điểm</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Hint */}
+        <View className="mx-4 mt-4 rounded-xl bg-secondary px-4 py-3 flex-row gap-2.5 items-start">
+          <Sparkles size={16} color="#1a56db" strokeWidth={2.2} />
+          <Text className="flex-1 text-xs text-primary leading-5">
+            Dùng điểm tích lũy để đổi lấy voucher. Voucher đổi điểm dùng được
+            tại mọi garage khi đặt lịch và sẽ nằm trong "Kho voucher".
+          </Text>
+        </View>
+
+        {/* Templates list */}
+        <View className="px-4 mt-4 gap-3">
+          {templatesLoading ? (
+            <View className="py-12 items-center">
+              <Text className="text-sm text-muted-foreground">Đang tải...</Text>
+            </View>
+          ) : templates.length === 0 ? (
+            <View className="rounded-2xl border border-dashed border-border bg-card p-6 items-center gap-2">
+              <Coins size={28} color="#94a3b8" strokeWidth={1.6} />
+              <Text className="text-sm font-semibold text-foreground">
+                Chưa có voucher đổi điểm
+              </Text>
+              <Text className="text-xs text-muted-foreground text-center">
+                Hiện chưa có voucher nào phù hợp với hạng thành viên hoặc số
+                điểm của bạn. Quay lại sau nhé!
+              </Text>
+            </View>
+          ) : (
+            templates.map((template) => (
+              <VoucherTemplateCard
+                key={template.id}
+                template={template}
+                availablePoints={availablePoints}
+                redeeming={redeemingTemplateId === template.id}
+                onRedeem={() => handleRedeem(template)}
+              />
+            ))
+          )}
+        </View>
+      </ScrollView>
+      )}
 
       <VoucherDetailModal
         item={detail}

@@ -9,6 +9,7 @@ export interface ApiEnvelope<T> {
     limit?: number;
     total?: number;
     total_pages?: number;
+    available_points?: number;
   };
 }
 
@@ -733,6 +734,7 @@ export type VoucherSourceType =
   | "INCIDENT"
   | "CUSTOMER_CASE"
   | "ADMIN_GIFT"
+  | "POINTS_REDEMPTION"
   | string;
 
 export interface CustomerVoucherServicePackageRef {
@@ -768,6 +770,7 @@ export interface CustomerVoucher {
   source_incident_id?: string | null;
   source_customer_case_id?: string | null;
   source_customer_case_resolution_id?: string | null;
+  source_voucher_template_id?: string | null;
   voucher_type?: VoucherType | null;
   value?: number | null;
   max_discount_amount?: number | null;
@@ -787,6 +790,46 @@ export interface CustomerVoucher {
   revoked_by_id?: string | null;
   created_at?: string;
   updated_at?: string;
+}
+
+// ===== Voucher Templates (đổi voucher bằng điểm tích lũy) =====
+export interface VoucherTemplateServicePackageRef {
+  id: string;
+  name?: string;
+  vehicle_type?: string;
+  service_type?: string;
+  base_price?: number;
+  is_active?: boolean;
+}
+
+export interface VoucherTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  voucher_type: VoucherType;
+  value: number;
+  max_discount_amount?: number | null;
+  min_order_amount?: number;
+  service_package_id?: string | null;
+  service_package?: VoucherTemplateServicePackageRef | null;
+  points_cost: number;
+  voucher_validity_days: number;
+  total_quantity: number | null;
+  redeemed_count: number;
+  remaining_quantity: number | null;
+  per_customer_limit: number | null;
+  applicable_tiers: LoyaltyTier[];
+  start_at: string;
+  end_at: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface VoucherTemplateRedemptionResult {
+  voucher_template: VoucherTemplate;
+  customer_voucher_id: string;
+  loyalty: LoyaltyAccount;
 }
 
 export interface FavoriteGarage {

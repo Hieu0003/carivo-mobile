@@ -721,6 +721,27 @@ export default function RewardsScreen() {
           nextRule={nextRule}
         />
 
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={() =>
+            router.push({ pathname: "/vouchers", params: { tab: "redeem" } })
+          }
+          className="mx-4 mt-4 rounded-2xl border border-primary/20 bg-secondary px-4 py-3 flex-row items-center gap-3"
+        >
+          <View className="w-10 h-10 rounded-xl bg-primary/10 items-center justify-center">
+            <Ticket size={18} color="#1a56db" strokeWidth={2.2} />
+          </View>
+          <View className="flex-1">
+            <Text className="text-sm font-bold text-foreground">
+              Đổi voucher bằng điểm tích lũy
+            </Text>
+            <Text className="text-xs text-muted-foreground mt-0.5">
+              Đổi điểm lấy voucher rồi áp dụng khi đặt lịch.
+            </Text>
+          </View>
+          <ChevronRight size={16} color="#1a56db" strokeWidth={2.4} />
+        </TouchableOpacity>
+
         <View className="mx-4 mt-5">
           <View className="flex-row items-center justify-between mb-3">
             <View className="flex-row items-center gap-2">

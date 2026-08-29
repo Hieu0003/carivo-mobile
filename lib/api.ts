@@ -39,6 +39,9 @@ import type {
   UserPublic,
   Vehicle,
   VoucherStatus,
+  VoucherTemplate,
+  VoucherTemplateRedemptionResult,
+  VoucherType,
   Waitlist,
   WashHistory,
   WashHistoryClaimResult,
@@ -672,6 +675,34 @@ export const api = {// ← lib/api.ts: Centralized API client cho toàn bộ lu�
         quote_id: quoteId,
       },
     });
+  },
+
+  // ===== Voucher Templates (đổi voucher bằng điểm tích lũy) =====
+  getVoucherTemplates(// ← Danh sách voucher đổi điểm khả dụng (đã lọc theo hạng + còn hạn + còn hàng): GET /voucher-templates?query → meta.available_points là số điểm hiện có.
+    token: string,
+    query?: Record<string, QueryValue> & {
+      search?: string;
+      voucher_type?: VoucherType;
+    }
+  ) {
+    return request<ApiEnvelope<VoucherTemplate[]>>("/voucher-templates", {
+      token,
+      query,
+    });
+  },
+
+  redeemVoucherTemplate(// ← Đổi điểm lấy voucher: POST /voucher-templates/:id/redeem → voucher toàn hệ thống, dùng được mọi garage khi đặt lịch.
+    token: string,
+    voucherTemplateId: string
+  ) {
+    return request<ApiEnvelope<VoucherTemplateRedemptionResult>>(
+      `/voucher-templates/${voucherTemplateId}/redeem`,
+      {
+        method: "POST",
+        token,
+        body: {},
+      }
+    );
   },
 
   // ===== Garage Favorites =====
